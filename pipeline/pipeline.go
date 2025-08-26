@@ -7,15 +7,22 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Ожидание ввода числа
-func inputData(ctx context.Context) <-chan int {
+func inputData(ctx context.Context, wg *sync.WaitGroup) <-chan int {
 	out := make(chan int)
 	reader := bufio.NewReader(os.Stdin)
 
+	wg.Add(1)
 	go func() {
-		defer close(out)
+		log.Println("Стадия: Ввод данных начата")
+		defer func() {
+			log.Println("Стадия: Ввод данных завершена")
+			close(out)
+			wg.Done()
+		}()
 		for {
 			select {
 			case <-ctx.Done():
@@ -36,8 +43,9 @@ func inputData(ctx context.Context) <-chan int {
 				select {
 				case <-ctx.Done():
 					return
-				default:
-					out <- num
+				case out <- num:
+					log.Printf("Введено число: %d\n", num)
+
 				}
 
 			}
@@ -47,12 +55,17 @@ func inputData(ctx context.Context) <-chan int {
 }
 
 // Фильтрация отрицательных чисел
-func filterNegativeNum(input <-chan int, ctx context.Context) <-chan int {
+func filterNegativeNum(input <-chan int, ctx context.Context, wg *sync.WaitGroup) <-chan int {
 	out := make(chan int)
 
+	wg.Add(1)
 	go func() {
-		defer close(out)
-
+		log.Println("Стадия: Фильтрация отрицательных чисел начата")
+		defer func() {
+			log.Println("Стадия: Фильтрация отрицательных чисел завершена")
+			close(out)
+			wg.Done()
+		}()
 		for {
 			select {
 			case <-ctx.Done():
@@ -66,11 +79,11 @@ func filterNegativeNum(input <-chan int, ctx context.Context) <-chan int {
 					select {
 					case <-ctx.Done():
 						return
-					default:
-						out <- num
+					case out <- num:
+						log.Printf("Пропущено положительное число: %d\n", num)
 					}
 				} else {
-					log.Println("Ошибка: Введено отрицательное число")
+					log.Printf("Отфильтровано отрицательное число: %d\n", num)
 				}
 			}
 		}
@@ -79,12 +92,18 @@ func filterNegativeNum(input <-chan int, ctx context.Context) <-chan int {
 	return out
 }
 
-// Фильтрация чисел не кратных 3, исключая также 0
-func filterNoMultiThree(input <-chan int, ctx context.Context) <-chan int {
+// Фильтрация чисел не кратных 3 (и 0)
+func filterNoMultiThree(input <-chan int, ctx context.Context, wg *sync.WaitGroup) <-chan int {
 	out := make(chan int)
 
+	wg.Add(1)
 	go func() {
-		defer close(out)
+		log.Println("Стадия: Фильтрация чисел, не кратных 3, начата")
+		defer func() {
+			log.Println("Стадия: Фильтрация чисел, не кратных 3, завершена")
+			close(out)
+			wg.Done()
+		}()
 
 		for {
 			select {
@@ -96,27 +115,28 @@ func filterNoMultiThree(input <-chan int, ctx context.Context) <-chan int {
 				}
 
 				if num == 0 || num%3 != 0 {
-					log.Println("Ошибка: Введено число не кратно 3 или 0")
+					log.Printf("Отфильтровано число: %d\n", num)
 					continue
 				}
 
 				select {
 				case <-ctx.Done():
 					return
-				default:
-					out <- num
+				case out <- num:
+					log.Printf("Пропущено число кратное 3: %d", num)
 				}
 
 			}
+
 		}
 	}()
 
 	return out
 }
 
-func NewPipeline(ctx context.Context) <-chan int {
-	in := inputData(ctx)
-	noNeg := filterNegativeNum(in, ctx)
-	result := filterNoMultiThree(noNeg, ctx)
+func NewPipeline(ctx context.Context, wg *sync.WaitGroup) <-chan int {
+	in := inputData(ctx, wg)
+	noNeg := filterNegativeNum(in, ctx, wg)
+	result := filterNoMultiThree(noNeg, ctx, wg)
 	return result
 }

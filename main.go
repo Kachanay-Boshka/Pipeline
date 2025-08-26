@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"pipeline/pipeline"
 	"pipeline/ringbuffer"
+	"sync"
 	"time"
 )
 
@@ -65,13 +66,20 @@ func getDataBuffer(rb *ringbuffer.RingBuffer, ctx context.Context) <-chan []int 
 }
 
 // Потребитель (ввывод данных)
-func consumer(ch <-chan []int) {
-	for batch := range ch {
-		for _, v := range batch {
-			fmt.Printf("Получены данные: %d\n", v)
+func consumer(ch <-chan []int, wg *sync.WaitGroup) {
+	wg.Add(1)
+	go func() {
+		log.Println("Стадия: Потребитель данных начата")
+		defer func() {
+			log.Println("Стадия: Потребитель данных завершена")
+			wg.Done()
+		}()
+		for batch := range ch {
+			for _, v := range batch {
+				fmt.Printf("Получены данные: %d\n", v)
+			}
 		}
-	}
-	fmt.Println("___Работа завершена___")
+	}()
 }
 
 func main() {
@@ -80,9 +88,11 @@ func main() {
 	defer cancle()
 
 	buffer := ringbuffer.NewRingBuffer(size)
+	var wg sync.WaitGroup
+	go addElement(pipeline.NewPipeline(ctx, &wg), buffer, ctx)
 
-	go addElement(pipeline.NewPipeline(ctx), buffer, ctx)
+	consumer(getDataBuffer(buffer, ctx), &wg)
 
-	consumer(getDataBuffer(buffer, ctx))
+	wg.Wait()
 
 }
